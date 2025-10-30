@@ -10,16 +10,16 @@ This guide documents the complete Nuzlocke Challenge system added to pokeemerald
 <img width="240" height="160" alt="pokeemerald-8" src="https://github.com/user-attachments/assets/045da653-0730-4043-9649-3ac0671c42f2" />
 <img width="240" height="160" alt="pokeemerald-6" src="https://github.com/user-attachments/assets/a490f7b9-0a2a-4527-9b73-e45bae7305ef" />
 <img width="240" height="160" alt="pokeemerald-7" src="https://github.com/user-attachments/assets/26245f92-9d34-4adc-9a90-83a3dca9ad17" />
-<img width="240" height="160" alt="pokeemerald-2" src="https://github.com/user-attachments/assets/0020d4c9-f76e-4a00-a56a-e2698a0ada74" />
 
 ---
 
 ## Overview
 
-Implementation split across **two commits** on branch `nuzlocke-challenge`:
+Implementation split across **three commits** on branch `nuzlocke-challenge`:
 
 1. **Commit `7ab346f60f`**: Core features (30 files, 940 insertions, 18 deletions)
 2. **Commit `893f3bd434`**: Optional trainer card (3 files, 17 insertions, 2 deletions)
+3. **Commit `e877826bd4`**: Whiteout handling (4 files, 93 insertions)
 
 ### Features
 
@@ -28,8 +28,9 @@ Implementation split across **two commits** on branch `nuzlocke-challenge`:
 - ✅ Shiny Clause (always catch shinies)
 - ✅ Permadeath (fainted = unusable)
 - ✅ Visual indicators & battle messages
-- ✅ Birch Speech integration
+- ✅ Main menu integration
 - ✅ Double battle prevention on first encounters
+- ✅ **Whiteout handling with option to disable Nuzlocke mode**
 
 ---
 
@@ -41,7 +42,7 @@ Implementation split across **two commits** on branch `nuzlocke-challenge`:
 ```c
 #define FLAG_NUZLOCKE 0x20
 ```
-→ Global switch for Nuzlocke mode
+→ Global on/off switch for Nuzlocke mode
 
 **Variables** (`include/constants/vars.h`):
 ```c
@@ -96,17 +97,17 @@ Key functions:
 ### 3. Graphics
 
 **New: `graphics/battle_interface/nuzlocke_indicator.png`**
-→ 8×8 Nuzlocke indicator
+→ 8×8 Pokéball sprite
 
 **Modified: `src/graphics.c`**
-→ Include Nuzlocke indicator
+→ Include sprite data
 
 **Modified: `src/battle_interface.c`**
 → Display indicator during catchable encounters
 
 ---
 
-### 4. Birch Speech Integration
+### 4. Main Menu
 
 **Modified: `src/main_menu.c` (+87 lines)**
 → Yes/No dialog during new game
@@ -151,7 +152,7 @@ Changes:
    - Changed to else block structure
    - Added Nuzlocke check AFTER Pokémon created (needs personality/OT ID)
    - Calculates shiny: `((personality >> 16) ^ (personality & 0xFFFF)) ^ ((otId >> 16) ^ (otId & 0xFFFF))`
-   - Sets the indicator only for catchable first encounters
+   - Sets indicator only for catchable first encounters
 
 3. **`TryDoDoubleWildBattle()` modification**:
    ```c
@@ -169,7 +170,7 @@ Changes:
 In `Cmd_handleballthrow()`:
 - Check `NuzlockeCanCatchPokemon()` before throw
 - Block with `BattleScript_NuzlockeBallBlock` if not allowed
-- Mark the location on successful catch
+- Mark location on successful catch
 
 **Modified: `src/item_use.c` (+25 lines)**
 
@@ -198,9 +199,13 @@ In `GetBallThrowableState()`:
 **Modified: `src/battle_controller_player.c`**
 - Call `NuzlockeOnBattleEnd()` at battle end
 
+**Note**: Whiteout handling moved to separate commit (see Commit 3 below)
+
 ---
 
 ## Commit 2: Optional Trainer Card
+
+<img width="240" height="160" alt="pokeemerald-2" src="https://github.com/user-attachments/assets/639f8d1b-bf6c-4e69-858b-93d3f346cb15" />
 
 **Modified: `src/trainer_card.c` (+17 lines)**
 
@@ -216,6 +221,152 @@ const u8 *label = nuzlockeActive ?
 → Add string definition
 
 **Why separate commit?** Easy to exclude if you don't want cosmetic changes
+
+---
+
+## Commit 3: Implement Nuzlocke Whiteout Handling
+
+<img width="240" height="160" alt="pokeemerald-9" src="https://github.com/user-attachments/assets/87936fe5-e29a-419e-b9b7-402819e4c37b" />
+<img width="240" height="160" alt="pokeemerald-10" src="https://github.com/user-attachments/assets/d57f033e-3793-405b-a1c6-03935470c1ec" />
+<img width="240" height="160" alt="pokeemerald-11" src="https://github.com/user-attachments/assets/a39fae35-6bf8-455c-9d4c-60de95b10096" />
+<img width="240" height="160" alt="pokeemerald-12" src="https://github.com/user-attachments/assets/0afb06b7-79a8-4180-b8c2-4a13970b2619" />
+
+### Changes (4 files, 93 insertions)
+
+**Modified: `data/event_scripts.s` (+81 lines)**
+
+New event scripts:
+- `EventScript_AfterWhiteOutHeal` - Main entry point with Nuzlocke checks
+- `EventScript_AfterWhiteOutHeal_AskDisableConfirm` - Disable confirmation
+- `EventScript_AfterWhiteOutHeal_AskContinueConfirm` - Continue confirmation
+- `EventScript_AfterWhiteOutHeal_DisableNuzlocke` - Handles disabling + auto-save
+- `EventScript_AfterWhiteOutHeal_ContinueNuzlocke` - No healing path
+- `EventScript_AfterWhiteOutHeal_Normal` - Standard heal flow
+
+New text strings:
+- `gText_NuzlockeWhiteOut` - Explains situation and offers choice
+- `gText_ContinueNuzlockeMode` - Encouragement message
+- `gText_NuzlockeDisabled` - Failure message  
+- `gText_ConfirmDisableNuzlocke` - Disable confirmation
+- `gText_ConfirmContinueNuzlocke` - Continue confirmation
+- `gText_NuzlockeDisabledSave` - Save confirmation
+
+**Modified: `src/nuzlocke.c` (+8 lines)**
+
+New function:
+```c
+void NuzlockeSilentSave(void)
+{
+    TrySavingData(SAVE_LINK);  // Fast save, skips PC
+}
+```
+
+**Modified: `include/nuzlocke.h` (+3 lines)**
+- Added function declaration and include guard for `save.h`
+
+**Modified: `data/specials.inc` (+1 line)**
+- Added `def_special NuzlockeSilentSave`
+
+### Why This Commit?
+
+Provides graceful failure handling for Nuzlocke runs:
+- Prevents frustration when all Pokémon die
+- Option to disable mode with permanent auto-save
+- Option to continue with PC box swaps
+- Double confirmation prevents accidents
+- Fast save (SAVE_LINK) makes disabling quick
+
+---
+
+## Whiteout Handling Feature
+
+When your entire party faints during Nuzlocke mode, you receive special handling at the Pokémon Center:
+
+### Flow Diagram
+
+```
+Player whites out with Nuzlocke active
+         ↓
+Nurse: "Oh dear! Your whole team fainted..."
+         ↓
+"Would you like me to disable Nuzlocke Mode?" [YES/NO]
+         ↓
+    ┌────┴────┐
+   YES       NO
+    ↓         ↓
+Confirm?   Confirm?
+    ↓         ↓
+  Disable   Continue
+    ↓         ↓
+Auto-save  No heal
+    ↓         ↓
+  Heal    Exit
+```
+
+### Choice 1: Disable Nuzlocke
+
+When you choose to disable:
+1. Shows "You have Failed the Nuzlocke Challenge"
+2. Clears FLAG_NUZLOCKE (permanent)
+3. **Auto-saves immediately** using fast save (SAVE_LINK)
+4. Shows "{PLAYER} saved the game. Nuzlocke Disabled"
+5. Proceeds to normal healing flow
+6. All Pokémon restored to full health
+
+**Why auto-save?** Prevents players from resetting to undo the choice. Once disabled, it's permanent for that save file.
+
+### Choice 2: Continue Nuzlocke
+
+When you choose to continue:
+1. Shows encouragement message
+2. Nurse bows
+3. **No healing occurs** - fainted Pokémon stay dead
+4. Player must use PC to swap in healthy Pokémon
+5. Can retry with new team composition
+
+### Confirmation System
+
+Both choices require double confirmation:
+- First prompt: "Would you like to disable?" [YES/NO]
+- Second prompt: "Are you sure?" [YES/NO]
+- If NO on second prompt: returns to first choice
+- Prevents accidental selections
+
+Player can change mind:
+```
+Disable? → YES → Confirm Disable? → NO → Continue? → YES → Confirmed!
+```
+
+### Technical Implementation
+
+**Fast Save System**:
+```c
+void NuzlockeSilentSave(void)
+{
+    TrySavingData(SAVE_LINK);  // Skips PC storage for speed
+}
+```
+
+Benefits:
+- Near-instant save (< 1 second)
+- Only writes essential data (player, party, flags, vars)
+- Same method used by Battle Frontier
+- PC data saved on next full save
+
+**Script Structure**:
+- `EventScript_AfterWhiteOutHeal` - Main entry point
+- `EventScript_AfterWhiteOutHeal_AskDisableConfirm` - First disable prompt
+- `EventScript_AfterWhiteOutHeal_AskContinueConfirm` - First continue prompt  
+- `EventScript_AfterWhiteOutHeal_DisableNuzlocke` - Handles disabling + save
+- `EventScript_AfterWhiteOutHeal_ContinueNuzlocke` - No healing path
+- `EventScript_AfterWhiteOutHeal_Normal` - Standard heal (non-Nuzlocke)
+
+**Conditions Checked**:
+1. FLAG_NUZLOCKE must be set
+2. FLAG_SYS_POKEDEX_GET must be set (post-tutorial)
+3. Party must have whited out
+
+If conditions not met, uses normal whiteout healing.
 
 ---
 
@@ -244,7 +395,7 @@ Official formula:
 ```c
 u32 shinyValue = ((personality >> 16) ^ (personality & 0xFFFF)) 
                  ^ ((otId >> 16) ^ (otId & 0xFFFF));
-bool8 isShiny = (shinyValue < 8);
+bool8 isShiny = (shinyValue < SHINY_ODDS);
 ```
 
 ### Data Storage
@@ -267,6 +418,11 @@ bool8 isShiny = (shinyValue < 8);
 7. ✅ Try ball on non-catchable encounter → blocked
 8. ✅ Run from first encounter → location marked
 9. ✅ No double battles on first encounters
+10. ✅ **Whiteout with Nuzlocke → nurse offers to disable mode**
+11. ✅ **Disable Nuzlocke → game auto-saves and heals party**
+12. ✅ **Continue Nuzlocke → Pokémon stay dead, no healing**
+13. ✅ **Confirmation prompts for both choices**
+14. ✅ **Can change mind between confirmations**
 
 ---
 
@@ -312,11 +468,17 @@ bool8 isShiny = (shinyValue < 8);
 - src/strings.c
 - src/trainer_card.c
 
+### Commit 3: Whiteout Handling (4 files)
+- data/event_scripts.s (+81 lines)
+- data/specials.inc (+1 line)
+- include/nuzlocke.h (+3 lines)
+- src/nuzlocke.c (+8 lines)
+
 ---
 
 ## ROM Impact
 
-- **Size**: ~3-4KB added
+- **Size**: ~4-5KB added (across all 3 commits)
 - **Compatibility**: No conflicts with expansion
 - **Performance**: Negligible (bit checks only)
 
@@ -336,4 +498,7 @@ bool8 isShiny = (shinyValue < 8);
 - Per-route encounter statistics
 - Nuzlocke stats screen
 - Rule preset options (hardcore, randomizer, etc.)
+- Optional resurrection item (like Sacred Ash for one revival per save)
+- Nuzlocke journal to track lost Pokémon
+- Hall of Fame special entry for completed Nuzlocke runs
 
