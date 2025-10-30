@@ -19,7 +19,7 @@ Implementation split across **three commits** on branch `nuzlocke-challenge`:
 
 1. **Commit `7ab346f60f`**: Core features (30 files, 940 insertions, 18 deletions)
 2. **Commit `893f3bd434`**: Optional trainer card (3 files, 17 insertions, 2 deletions)
-3. **Commit `e877826bd4`**: Whiteout handling (4 files, 93 insertions)
+3. **Commit `e121adc253`**: Whiteout handling (4 files, 149 insertions)
 
 ### Features
 
@@ -205,7 +205,7 @@ In `GetBallThrowableState()`:
 
 ## Commit 2: Optional Trainer Card
 
-<img width="240" height="160" alt="pokeemerald-2" src="https://github.com/user-attachments/assets/639f8d1b-bf6c-4e69-858b-93d3f346cb15" />
+<img width="240" height="160" alt="pokeemerald-2" src="https://github.com/user-attachments/assets/fd248b49-1ce4-4a70-bcce-9fc2b180048d" />
 
 **Modified: `src/trainer_card.c` (+17 lines)**
 
@@ -231,17 +231,26 @@ const u8 *label = nuzlockeActive ?
 <img width="240" height="160" alt="pokeemerald-11" src="https://github.com/user-attachments/assets/a39fae35-6bf8-455c-9d4c-60de95b10096" />
 <img width="240" height="160" alt="pokeemerald-12" src="https://github.com/user-attachments/assets/0afb06b7-79a8-4180-b8c2-4a13970b2619" />
 
-### Changes (4 files, 93 insertions)
+### Changes (4 files, 149 insertions)
 
-**Modified: `data/event_scripts.s` (+81 lines)**
+**Modified: `data/event_scripts.s` (+137 lines)**
 
-New event scripts:
+New event scripts for Pokémon Center:
 - `EventScript_AfterWhiteOutHeal` - Main entry point with Nuzlocke checks
 - `EventScript_AfterWhiteOutHeal_AskDisableConfirm` - Disable confirmation
 - `EventScript_AfterWhiteOutHeal_AskContinueConfirm` - Continue confirmation
 - `EventScript_AfterWhiteOutHeal_DisableNuzlocke` - Handles disabling + auto-save
 - `EventScript_AfterWhiteOutHeal_ContinueNuzlocke` - No healing path
 - `EventScript_AfterWhiteOutHeal_Normal` - Standard heal flow
+
+New event scripts for Mom's House:
+- `EventScript_AfterWhiteOutMomHeal` - Entry point for home whiteout
+- `EventScript_AfterWhiteOutMomHeal_AskDisableConfirm` - Disable confirmation
+- `EventScript_AfterWhiteOutMomHeal_AskContinueConfirm` - Continue confirmation
+- `EventScript_AfterWhiteOutMomHeal_DisableNuzlocke` - Handles disabling + auto-save
+- `EventScript_AfterWhiteOutMomHeal_ContinueNuzlocke` - No healing path
+- `EventScript_AfterWhiteOutMomHeal_Normal` - Mom's normal healing
+- `EventScript_AfterWhiteOutNuzlockeDisabled` - Mom's post-disable healing
 
 New text strings:
 - `gText_NuzlockeWhiteOut` - Explains situation and offers choice
@@ -250,6 +259,9 @@ New text strings:
 - `gText_ConfirmDisableNuzlocke` - Disable confirmation
 - `gText_ConfirmContinueNuzlocke` - Continue confirmation
 - `gText_NuzlockeDisabledSave` - Save confirmation
+- `gText_HadQuiteAnExperienceTakeRest` - Mom's whiteout greeting
+- `gText_NuzlockeDisabledRest` - Mom's post-disable message ("It's ok honey...")
+- `gText_MomExplainHPGetPotions` - Mom's normal explanation
 
 **Modified: `src/nuzlocke.c` (+8 lines)**
 
@@ -280,7 +292,20 @@ Provides graceful failure handling for Nuzlocke runs:
 
 ## Whiteout Handling Feature
 
-When your entire party faints during Nuzlocke mode, you receive special handling at the Pokémon Center:
+When your entire party faints during Nuzlocke mode, you receive special handling at the Pokémon Center or at your home with Mom:
+
+### Locations
+
+**Pokémon Center**: 
+- Nurse Joy handles the whiteout
+- Uses Pokémon Center healing animations if you disable
+- Nurse bows if you continue
+
+**Player's House**:
+- Mom handles the whiteout
+- Mom faces down to talk to you
+- Uses Mom's healing style (out-of-center heal) if you disable
+- Mom's dialogue preserved for normal healing
 
 ### Flow Diagram
 
@@ -309,7 +334,7 @@ When you choose to disable:
 1. Shows "You have Failed the Nuzlocke Challenge"
 2. Clears FLAG_NUZLOCKE (permanent)
 3. **Auto-saves immediately** using fast save (SAVE_LINK)
-4. Shows "{PLAYER} saved the game. Nuzlocke Disabled"
+4. Shows "PLAYER saved the game. Nuzlocke Disabled"
 5. Proceeds to normal healing flow
 6. All Pokémon restored to full health
 
@@ -353,13 +378,30 @@ Benefits:
 - Same method used by Battle Frontier
 - PC data saved on next full save
 
-**Script Structure**:
+**Script Structure (Pokémon Center)**:
 - `EventScript_AfterWhiteOutHeal` - Main entry point
 - `EventScript_AfterWhiteOutHeal_AskDisableConfirm` - First disable prompt
 - `EventScript_AfterWhiteOutHeal_AskContinueConfirm` - First continue prompt  
 - `EventScript_AfterWhiteOutHeal_DisableNuzlocke` - Handles disabling + save
 - `EventScript_AfterWhiteOutHeal_ContinueNuzlocke` - No healing path
 - `EventScript_AfterWhiteOutHeal_Normal` - Standard heal (non-Nuzlocke)
+
+**Script Structure (Player's House)**:
+- `EventScript_AfterWhiteOutMomHeal` - Main entry point (mom faces down first)
+- `EventScript_AfterWhiteOutMomHeal_AskDisableConfirm` - First disable prompt
+- `EventScript_AfterWhiteOutMomHeal_AskContinueConfirm` - First continue prompt
+- `EventScript_AfterWhiteOutMomHeal_DisableNuzlocke` - Handles disabling + save
+- `EventScript_AfterWhiteOutMomHeal_ContinueNuzlocke` - No healing path
+- `EventScript_AfterWhiteOutMomHeal_Normal` - Mom's normal healing dialogue
+- `EventScript_AfterWhiteOutNuzlockeDisabled` - Mom's post-disable healing
+
+**Routing Logic** (`src/field_screen_effect.c`):
+```c
+if (gTasks[taskId].tIsPlayerHouse)
+    ScriptContext_SetupScript(EventScript_AfterWhiteOutMomHeal);
+else
+    ScriptContext_SetupScript(EventScript_AfterWhiteOutHeal);
+```
 
 **Conditions Checked**:
 1. FLAG_NUZLOCKE must be set
@@ -469,7 +511,7 @@ bool8 isShiny = (shinyValue < SHINY_ODDS);
 - src/trainer_card.c
 
 ### Commit 3: Whiteout Handling (4 files)
-- data/event_scripts.s (+81 lines)
+- data/event_scripts.s (+137 lines)
 - data/specials.inc (+1 line)
 - include/nuzlocke.h (+3 lines)
 - src/nuzlocke.c (+8 lines)
@@ -501,4 +543,3 @@ bool8 isShiny = (shinyValue < SHINY_ODDS);
 - Optional resurrection item (like Sacred Ash for one revival per save)
 - Nuzlocke journal to track lost Pokémon
 - Hall of Fame special entry for completed Nuzlocke runs
-
