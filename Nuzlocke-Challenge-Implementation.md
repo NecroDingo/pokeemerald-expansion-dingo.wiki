@@ -1,5 +1,3 @@
-# Nuzlocke Challenge Implementation
-
 This guide documents the complete Nuzlocke Challenge system added to pokeemerald-expansion.
 
 **Credits**: Based on [devolov's Nuzlocke Challenge guide](https://github.com/pret/pokeemerald/wiki/Add-Nuzlocke-Challenge) for pokeemerald, adapted for pokeemerald-expansion.
